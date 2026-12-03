@@ -320,9 +320,18 @@ export default function App() {
         onDelete={(id) =>
           save("/expenses/" + id, "DELETE", undefined, "Gasto eliminado.")
         }
-        onBudget={(d) =>
-          save("/budget", "PUT", { ...d, month }, "Presupuesto guardado.")
-        }
+        onBudget={async (d) => {
+          const result = await run(async () => {
+            const updated: Summary = await api("/budget", "PUT", {
+              ...d,
+              month,
+            });
+            setSummary(updated);
+            setNotice("Presupuesto guardado.");
+            return true;
+          });
+          return result === true;
+        }}
         onGoal={(d) => save("/goals", "POST", d, "Meta creada.")}
         onContribution={(id, amount) =>
           save(

@@ -648,7 +648,7 @@ export function FinanceScreens(p: Props) {
                   numeric
                 />
                 <Field
-                  label="Ahorro objetivo"
+                  label="Ahorro objetivo (opcional)"
                   value={saving}
                   onChange={setSaving}
                   numeric
@@ -679,6 +679,11 @@ export function FinanceScreens(p: Props) {
                     Reutilizar ingresos y gastos fijos el próximo mes
                   </Text>
                 </Pressable>
+                {!!(localError || p.error) && (
+                  <Text accessibilityRole="alert" style={st.error}>
+                    {localError || p.error}
+                  </Text>
+                )}
                 <Button
                   title="Guardar presupuesto"
                   disabled={p.busy}
@@ -687,7 +692,7 @@ export function FinanceScreens(p: Props) {
                       const data = {
                         income: pesos(income),
                         fixed: pesos(fixed),
-                        saving: pesos(saving),
+                        saving: pesos(saving.trim() || "0"),
                         reuseAmounts,
                       };
                       if (data.fixed + data.saving > data.income)
@@ -1254,11 +1259,12 @@ export function FinanceScreens(p: Props) {
         {p.busy && (
           <ActivityIndicator style={{ margin: 16 }} color={colors.green} />
         )}
-        {!!(localError || p.error) && (
-          <Text accessibilityRole="alert" style={st.error}>
-            {localError || p.error}
-          </Text>
-        )}
+        {!!(localError || p.error) &&
+          !(p.screen === "budget" && (!p.summary || budgetEdit) && !closed) && (
+            <Text accessibilityRole="alert" style={st.error}>
+              {localError || p.error}
+            </Text>
+          )}
         {!!p.notice && (
           <Text accessibilityRole="alert" style={st.banner}>
             {p.notice}
