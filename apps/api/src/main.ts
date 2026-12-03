@@ -20,15 +20,22 @@ class HealthController {
   providers: [AuthGuard],
 })
 class AppModule {}
+let startupStage = "configuración";
 async function bootstrap() {
   if (
     !process.env.JWT_SECRET ||
     process.env.JWT_SECRET.length < 32 ||
     process.env.JWT_SECRET.startsWith("replace_")
   )
-    throw new Error(
-      "Configura JWT_SECRET con 32 caracteres aleatorios como mínimo",
+    return failStartup(
+      "Configura JWT_SECRET con 32 caracteres aleatorios como mínimo.",
     );
+  if (!/^mongodb(?:\+srv)?:\/\//.test(process.env.MONGODB_URI ?? "")) {
+    return failStartup(
+      "Falta MONGODB_URI o no contiene una URI válida de MongoDB.",
+    );
+  }
+  startupStage = "configuración de Nest";
   const app = await NestFactory.create(AppModule);
   if (process.env.RENDER === "true") {
     app.getHttpAdapter().getInstance().set("trust proxy", 1);
@@ -58,7 +65,10 @@ async function bootstrap() {
       .build(),
   );
   SwaggerModule.setup("docs", app, spec);
+  startupStage =
+    "conexión e índice de MongoDB. Revisa Network Access de Atlas y el usuario de base de datos";
   const stopAudit = await startAudit();
+  startupStage = "apertura del puerto HTTP";
   await app.listen(Number(process.env.PORT || 3000), "0.0.0.0");
   for (const signal of ["SIGTERM", "SIGINT"])
     process.on(signal, async () => {
@@ -68,9 +78,10 @@ async function bootstrap() {
       process.exit(0);
     });
 }
-bootstrap().catch(() => {
-  console.error(
-    "No se pudo iniciar API: revisa .env, migración y bases de datos.",
-  );
+function failStartup(message: string): never {
+  console.error(message);
   process.exit(1);
-});
+}
+bootstrap().catch(() =>
+  failStartup(`No se pudo iniciar la API durante: ${startupStage}.`),
+);
