@@ -1,6 +1,23 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 const base = process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000";
+export const usesHostedApi = base.startsWith("https://");
+
+export async function waitForHostedApi() {
+  if (!usesHostedApi) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 75000);
+  try {
+    const response = await fetch(base + "/health", {
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error();
+  } catch {
+    // Allow the user to open the login screen if the host is unavailable.
+  } finally {
+    clearTimeout(timer);
+  }
+}
 let access = "";
 let refresh = "";
 let refreshPending: Promise<boolean> | null = null;

@@ -1,8 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, View } from "react-native";
+import { ActivityIndicator, BackHandler, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { api, restore, storeSession, logout } from "./src/api";
+import {
+  api,
+  restore,
+  storeSession,
+  logout,
+  usesHostedApi,
+  waitForHostedApi,
+} from "./src/api";
 import { ObjectiveHomeScreens } from "./src/ObjectiveHomeScreens";
 import { AuthScreens } from "./src/AuthScreens";
 import { IntroScreens } from "./src/IntroScreens";
@@ -190,6 +197,7 @@ export default function App() {
   }
   useEffect(() => {
     void run(async () => {
+      await waitForHostedApi();
       if (await restore()) {
         const u = await api("/auth/me");
         setUser(u);
@@ -206,6 +214,8 @@ export default function App() {
         style={{
           flex: 1,
           justifyContent: "center",
+          alignItems: "center",
+          gap: 12,
           backgroundColor: colors.cream,
         }}
       >
@@ -213,6 +223,9 @@ export default function App() {
           color={colors.green}
           accessibilityLabel="Cargando sesión"
         />
+        {usesHostedApi && (
+          <Text style={{ color: colors.green }}>Conectando con Kakebo…</Text>
+        )}
       </View>
     );
   else if (screen === "welcome" || screen === "intro")

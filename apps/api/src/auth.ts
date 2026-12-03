@@ -109,7 +109,9 @@ export class AuthController {
   @Post("forgot-password") async forgotPassword(@Body() dto: RecoveryEmailDto) {
     const user = process.env.GMAIL_SMTP_USER?.trim();
     const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, "");
-    if (!user || !pass) {
+    const key = process.env.RESEND_API_KEY?.trim();
+    const sender = process.env.PASSWORD_RESET_FROM?.trim();
+    if (!(key && sender) && !(user && pass)) {
       throw new ServiceUnavailableException(
         "El envío de códigos aún no está configurado",
       );
@@ -123,25 +125,39 @@ export class AuthController {
       [email, hash(code)],
     );
     if (rowCount) {
-      const mailer = createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        auth: { user, pass },
-        connectionTimeout: 5000,
-        greetingTimeout: 5000,
-        socketTimeout: 10000,
-      });
-      void mailer
-        .sendMail({
-          from: { name: "Kakebo", address: user },
-          to: email,
-          subject: "Código para recuperar tu contraseña de Kakebo",
-          text: `Tu código es ${code}. Vence en 15 minutos. Si no lo solicitaste, ignora este correo.`,
-        })
-        .catch(() =>
-          console.error("Falló el envío del código de recuperación por Gmail"),
-        );
+      const message = {
+        to: email,
+        subject: "Código para recuperar tu contraseña de Kakebo",
+        text: `Tu código es ${code}. Vence en 15 minutos. Si no lo solicitaste, ignora este correo.`,
+      };
+      const send =
+        key && sender
+          ? fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+              },
+              signal: AbortSignal.timeout(8000),
+              body: JSON.stringify({ ...message, from: sender }),
+            }).then((response) => {
+              if (!response.ok) throw new Error();
+            })
+          : createTransport({
+              host: "smtp.gmail.com",
+              port: 465,
+              secure: true,
+              auth: { user, pass },
+              connectionTimeout: 5000,
+              greetingTimeout: 5000,
+              socketTimeout: 10000,
+            }).sendMail({
+              ...message,
+              from: { name: "Kakebo", address: user! },
+            });
+      void send.catch(() =>
+        console.error("Falló el envío del código de recuperación"),
+      );
     }
     return { ok: true };
   }

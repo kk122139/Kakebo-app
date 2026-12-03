@@ -30,6 +30,9 @@ async function bootstrap() {
       "Configura JWT_SECRET con 32 caracteres aleatorios como mínimo",
     );
   const app = await NestFactory.create(AppModule);
+  if (process.env.RENDER === "true") {
+    app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  }
   app.use(helmet());
   app.use("/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }));
   app.use(
