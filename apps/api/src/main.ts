@@ -32,6 +32,10 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet());
   app.use("/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }));
+  app.use(
+    ["/auth/forgot-password", "/auth/reset-password"],
+    rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }),
+  );
   app.enableCors({
     origin: (process.env.CORS_ORIGINS || "").split(",").filter(Boolean),
   });

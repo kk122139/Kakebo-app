@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS expenses (
  description TEXT NOT NULL, date DATE NOT NULL, created_at TIMESTAMPTZ DEFAULT now(),
  FOREIGN KEY(user_id,month) REFERENCES budgets(user_id,month)
 );
+ALTER TABLE budgets ADD COLUMN IF NOT EXISTS reuse_amounts BOOLEAN NOT NULL DEFAULT false;
 -- Idempotent upgrade for databases created before payment and habit tracking.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS payment_method TEXT
  CHECK(payment_method IN ('Efectivo','Tarjeta de débito','Tarjeta de crédito','Transferencia'));
@@ -33,3 +34,5 @@ CREATE TABLE IF NOT EXISTS outbox (
  id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
  payload JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(), delivered_at TIMESTAMPTZ
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires_at TIMESTAMPTZ;

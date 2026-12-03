@@ -55,6 +55,7 @@ async function summary(c: any, userId: string, month: string) {
     ),
     month,
     closed: b.closed,
+    reuseAmounts: b.reuse_amounts,
     categories: sums.rows.map((x: any) => ({
       category: x.category,
       total: Number(x.total),
@@ -114,12 +115,26 @@ export class FinanceController {
       );
       if (rows[0].closed) throw new ConflictException("Mes cerrado");
       await c.query(
-        "UPDATE budgets SET income=$3,fixed=$4,saving=$5 WHERE user_id=$1 AND month=$2",
-        [r.userId, d.month, d.income, d.fixed, d.saving],
+        "UPDATE budgets SET income=$3,fixed=$4,saving=$5,reuse_amounts=COALESCE($6,reuse_amounts) WHERE user_id=$1 AND month=$2",
+        [r.userId, d.month, d.income, d.fixed, d.saving, d.reuseAmounts],
       );
       await event(c, r.userId, "budget.updated", d);
       return summary(c, r.userId, d.month);
     });
+  }
+  @Get("budget/prefill") async budgetPrefill(
+    @Req() r: any,
+    @Query("month") month: string,
+  ) {
+    monthValid(month);
+    const { rows } = await db.query(
+      "SELECT income,fixed,reuse_amounts FROM budgets WHERE user_id=$1 AND month<$2 ORDER BY month DESC LIMIT 1",
+      [r.userId, month],
+    );
+    const previous = rows[0];
+    return previous?.reuse_amounts
+      ? { income: Number(previous.income), fixed: Number(previous.fixed) }
+      : null;
   }
   @Get("expenses") async expenses(@Req() r: any, @Query("month") m: string) {
     monthValid(m);

@@ -140,7 +140,7 @@ export const s = StyleSheet.create({
     marginVertical: 6,
   },
   secondary: {
-    backgroundColor: "transparent",
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.green,
   },

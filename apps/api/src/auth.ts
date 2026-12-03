@@ -9,13 +9,22 @@ import {
   UseGuards,
   Req,
   Get,
+  BadRequestException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { ApiTags, ApiBearerAuth } from "@nestjs/swagger";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import { createTransport } from "nodemailer";
 import { db, transaction, event } from "./db";
-import { RegisterDto, LoginDto, TokenDto } from "./dto";
+import {
+  RegisterDto,
+  LoginDto,
+  TokenDto,
+  RecoveryEmailDto,
+  ResetPasswordDto,
+} from "./dto";
 export const secret = () => process.env.JWT_SECRET!;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 export async function session(userId: string, c: any) {
@@ -95,6 +104,61 @@ export class AuthController {
       );
       if (!rows[0]) throw new UnauthorizedException("Vuelve a iniciar sesión");
       return session(rows[0].user_id, c);
+    });
+  }
+  @Post("forgot-password") async forgotPassword(@Body() dto: RecoveryEmailDto) {
+    const user = process.env.GMAIL_SMTP_USER?.trim();
+    const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, "");
+    if (!user || !pass) {
+      throw new ServiceUnavailableException(
+        "El envío de códigos aún no está configurado",
+      );
+    }
+    const email = dto.email.toLowerCase();
+    const code = randomBytes(8).toString("hex");
+    const { rowCount } = await db.query(
+      `UPDATE users SET reset_code_hash=$2, reset_code_expires_at=now()+interval '15 minutes'
+       WHERE email=$1 AND (reset_code_expires_at IS NULL
+         OR reset_code_expires_at <= now()+interval '14 minutes')`,
+      [email, hash(code)],
+    );
+    if (rowCount) {
+      const mailer = createTransport({
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        auth: { user, pass },
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 10000,
+      });
+      void mailer
+        .sendMail({
+          from: { name: "Kakebo", address: user },
+          to: email,
+          subject: "Código para recuperar tu contraseña de Kakebo",
+          text: `Tu código es ${code}. Vence en 15 minutos. Si no lo solicitaste, ignora este correo.`,
+        })
+        .catch(() =>
+          console.error("Falló el envío del código de recuperación por Gmail"),
+        );
+    }
+    return { ok: true };
+  }
+  @Post("reset-password") async resetPassword(@Body() dto: ResetPasswordDto) {
+    const email = dto.email.toLowerCase();
+    const codeHash = hash(dto.code.toLowerCase());
+    const password = await bcrypt.hash(dto.password, 12);
+    return transaction(async (c) => {
+      const { rows } = await c.query(
+        `UPDATE users SET password_hash=$3, reset_code_hash=NULL, reset_code_expires_at=NULL
+         WHERE email=$1 AND reset_code_hash=$2 AND reset_code_expires_at>now() RETURNING id`,
+        [email, codeHash, password],
+      );
+      if (!rows[0])
+        throw new BadRequestException("El código es incorrecto o venció");
+      await c.query("DELETE FROM sessions WHERE user_id=$1", [rows[0].id]);
+      return { ok: true };
     });
   }
   @Post("logout") async logout(@Body() dto: TokenDto) {

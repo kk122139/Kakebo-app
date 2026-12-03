@@ -199,14 +199,16 @@ const styles = StyleSheet.create({
     maxWidth: 290,
   },
   footer: {
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 44,
+    justifyContent: "center",
   },
   dots: { flexDirection: "row", alignItems: "center", gap: 18 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#D9D9D9" },
   next: {
+    position: "absolute",
+    right: 0,
     width: 48,
     height: 48,
     borderRadius: 24,

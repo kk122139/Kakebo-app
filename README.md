@@ -1,5 +1,7 @@
 # Kakebo · MVP móvil
 
+Consulta la [guía de entrega de la APK y la base de datos](docs/ENTREGA.md).
+
 Base de desarrollo para el proyecto APT. Expo + React Native + TypeScript, API NestJS, PostgreSQL y MongoDB. Los datos financieros son reales y persistidos; no existe un modo de datos ficticios.
 
 ## Inicio en Windows (PowerShell)
@@ -100,7 +102,9 @@ EAS requiere tu cuenta Expo y configuración de proyecto. Para un APK distribuib
 
 Se siguen los colores crema/verde, botones redondeados y flujo de la imagen adjunta. Se incluyen las imágenes originales proporcionadas en `apps/mobile/assets/`: fondo de bienvenida, tres ilustraciones y logo. El diseño sigue la referencia visual; no se incluye acceso a Figma. La pantalla de registro usa el texto correcto “Crear cuenta”. La opción repetida de objetivos se reemplaza por “Planificar mis metas”.
 
-Google/Apple, recuperación de contraseña por correo, biometría y notificaciones no están implementados. Los servicios externos y sus credenciales se definirán al incorporarlos. No hay conexión bancaria: ingresos, costos, compras y aportes son declarados por el usuario.
+Para enviar códigos de recuperación con Gmail, configura `GMAIL_SMTP_USER` con la dirección de Gmail y `GMAIL_APP_PASSWORD` con una contraseña de aplicación de Google en `apps/api/.env`, ejecuta la migración y reinicia la API. El código vence a los 15 minutos y se usa una sola vez.
+
+El acceso con Google y Apple, la biometría y las notificaciones quedan pendientes. No hay conexión bancaria: ingresos, costos, compras y aportes son declarados por el usuario.
 
 ## Imágenes de inicio
 

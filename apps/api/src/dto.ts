@@ -14,9 +14,10 @@ import {
   IsUUID,
   IsBoolean,
 } from "class-validator";
-export class RegisterDto {
+export class RecoveryEmailDto {
   @ApiProperty() @IsEmail() @MaxLength(254) email!: string;
-  @ApiProperty() @IsString() @MinLength(2) @MaxLength(100) name!: string;
+}
+export class PasswordDto extends RecoveryEmailDto {
   @ApiProperty()
   @IsString()
   @ValidateBy({
@@ -30,6 +31,12 @@ export class RegisterDto {
   @MinLength(10)
   @MaxLength(72)
   password!: string;
+}
+export class RegisterDto extends PasswordDto {
+  @ApiProperty() @IsString() @MinLength(2) @MaxLength(100) name!: string;
+}
+export class ResetPasswordDto extends PasswordDto {
+  @ApiProperty() @Matches(/^[a-f0-9]{16}$/i) code!: string;
 }
 export class LoginDto {
   @ApiProperty() @IsEmail() email!: string;
@@ -47,6 +54,10 @@ export class BudgetDto {
   @ApiProperty() @IsInt() @Min(0) @Max(1000000000000) income!: number;
   @ApiProperty() @IsInt() @Min(0) @Max(1000000000000) fixed!: number;
   @ApiProperty() @IsInt() @Min(0) @Max(1000000000000) saving!: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  reuseAmounts?: boolean;
 }
 export class ExpenseDto {
   @ApiProperty({

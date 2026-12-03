@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "./ui";
+import { api } from "./api";
 
 type Props = {
   screen: "login" | "register";
@@ -60,9 +61,7 @@ function Input({
         placeholderTextColor="#777"
         value={value}
         onChangeText={onChange}
-        autoCapitalize={
-          kind === "password" || kind === "email" ? "none" : "words"
-        }
+        autoCapitalize={icon === "person" ? "words" : "none"}
         autoCorrect={false}
         keyboardType={kind === "email" ? "email-address" : "default"}
         secureTextEntry={kind === "password" && !visible}
@@ -95,6 +94,45 @@ function Input({
 }
 export function AuthScreens(p: Props) {
   const register = p.screen === "register";
+  const [recovery, setRecovery] = useState<"email" | "code" | null>(null);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  async function submitRecovery() {
+    if (recoveryBusy) return;
+    setRecoveryBusy(true);
+    setRecoveryError("");
+    const email = recoveryEmail.trim();
+    try {
+      if (recovery === "email") {
+        await api("/auth/forgot-password", "POST", { email });
+        setRecovery("code");
+      } else {
+        await api("/auth/reset-password", "POST", {
+          email,
+          code: code.trim(),
+          password: newPassword,
+        });
+        p.onEmail(email);
+        p.onPassword("");
+        setCode("");
+        setNewPassword("");
+        setRecovery(null);
+        Alert.alert(
+          "Contraseña actualizada",
+          "Ya puedes iniciar sesión con tu nueva contraseña.",
+        );
+      }
+    } catch (error) {
+      setRecoveryError(
+        error instanceof Error ? error.message : "Intenta nuevamente.",
+      );
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const scale = Math.min(1.12, Math.max(0.82, width / 390));
@@ -122,136 +160,214 @@ export function AuthScreens(p: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Volver"
-          disabled={p.busy}
-          onPress={p.onBack}
+          disabled={p.busy || recoveryBusy}
+          onPress={
+            recovery
+              ? () => {
+                  setRecovery(recovery === "code" ? "email" : null);
+                  setRecoveryError("");
+                  setCode("");
+                  setNewPassword("");
+                }
+              : p.onBack
+          }
           style={styles.back}
         >
           <Text style={{ fontSize: 32, color: "#111" }}>‹</Text>
         </Pressable>
-        <View
-          style={[
-            styles.heading,
-            { marginTop: register ? 40 * scale : 12 * scale },
-          ]}
-        >
-          {register ? (
-            <Text style={styles.title}>Crear Cuenta</Text>
-          ) : (
-            <Image
-              source={require("../assets/Logo.png")}
-              resizeMode="contain"
-              accessibilityLabel="Kakebo"
-              style={{ width: 190 * scale, height: 95 * scale }}
-            />
-          )}
-          <Text style={styles.subtitle}>
-            {register
-              ? "Nos alegra que estés aquí 😊"
-              : "Tu dinero, con más intención"}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.form,
-            { marginTop: register ? 52 * scale : 56 * scale },
-          ]}
-        >
-          {register && (
-            <Input
-              icon="person"
-              placeholder="Nombre y apellido"
-              value={p.name}
-              onChange={p.onName}
-            />
-          )}
-          <Input
-            icon="mail"
-            placeholder="Correo electrónico"
-            value={p.email}
-            onChange={p.onEmail}
-            kind="email"
-          />
-          <Input
-            icon="lock"
-            placeholder="Contraseña"
-            value={p.password}
-            onChange={p.onPassword}
-            kind="password"
-          />
-          {!register && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => unavailable("Recuperar contraseña")}
-              style={styles.forgot}
-            >
-              <Text style={styles.small}>¿Olvidaste tu contraseña?</Text>
-            </Pressable>
-          )}
-          {p.error !== "" && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {p.error}
-            </Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            disabled={p.busy}
-            accessibilityLabel={register ? "Crear cuenta" : "Iniciar sesión"}
-            onPress={p.onSubmit}
-            style={[
-              styles.submit,
-              { marginTop: register ? 12 : 24 },
-              p.busy && { opacity: 0.6 },
-            ]}
-          >
-            {p.busy ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.submitText}>
-                {register ? "Crear cuenta" : "Iniciar sesión"}
+        {recovery ? (
+          <>
+            <View style={styles.heading}>
+              <Text style={styles.title}>Recuperar contraseña</Text>
+              <Text style={styles.subtitle}>
+                {recovery === "email"
+                  ? "Escribe el correo de tu cuenta para solicitar un código."
+                  : "Si el correo está registrado, recibirás un código válido por 15 minutos. Revisa también el correo no deseado."}
               </Text>
-            )}
-          </Pressable>
-          {register ? (
-            <Text style={styles.terms}>
-              Al continuar, aceptas nuestros{"\n"}Términos y Condiciones y
-              Política de Privacidad
-            </Text>
-          ) : (
-            <>
-              <View style={styles.divider}>
-                <View style={styles.line} />
-                <Text style={styles.or}>O continúa con</Text>
-                <View style={styles.line} />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => unavailable("Continuar con Google")}
-                style={styles.social}
-              >
-                <Text style={styles.google}>G</Text>
-                <Text style={styles.socialText}>Continuar con Google</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => unavailable("Continuar con Apple")}
-                style={styles.social}
-              >
-                <Image source={icons.apple} style={styles.icon} />
-                <Text style={styles.socialText}>Continuar con Apple</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={p.onRegister}
-                style={styles.signup}
-              >
-                <Text style={styles.small}>
-                  ¿No tienes cuenta?{" "}
-                  <Text style={{ fontWeight: "700" }}>Regístrate</Text>
+            </View>
+            <View style={[styles.form, { marginTop: 32 }]}>
+              {recovery === "email" ? (
+                <Input
+                  icon="mail"
+                  kind="email"
+                  placeholder="Correo electrónico"
+                  value={recoveryEmail}
+                  onChange={setRecoveryEmail}
+                />
+              ) : (
+                <>
+                  <Input
+                    icon="lock"
+                    placeholder="Código del correo"
+                    value={code}
+                    onChange={setCode}
+                  />
+                  <Input
+                    icon="lock"
+                    kind="password"
+                    placeholder="Nueva contraseña (mínimo 10 caracteres)"
+                    value={newPassword}
+                    onChange={setNewPassword}
+                  />
+                </>
+              )}
+              {recoveryError !== "" && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {recoveryError}
                 </Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                disabled={recoveryBusy}
+                onPress={submitRecovery}
+                style={styles.submit}
+              >
+                {recoveryBusy ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={styles.submitText}>
+                    {recovery === "email"
+                      ? "Enviar código"
+                      : "Cambiar contraseña"}
+                  </Text>
+                )}
               </Pressable>
-            </>
-          )}
-        </View>
+            </View>
+          </>
+        ) : (
+          <>
+            <View
+              style={[
+                styles.heading,
+                { marginTop: register ? 40 * scale : 12 * scale },
+              ]}
+            >
+              {register ? (
+                <Text style={styles.title}>Crear Cuenta</Text>
+              ) : (
+                <Image
+                  source={require("../assets/Logo.png")}
+                  resizeMode="contain"
+                  accessibilityLabel="Kakebo"
+                  style={{ width: 190 * scale, height: 95 * scale }}
+                />
+              )}
+              <Text style={styles.subtitle}>
+                {register
+                  ? "Nos alegra que estés aquí 😊"
+                  : "Tu dinero, con más intención"}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.form,
+                { marginTop: register ? 52 * scale : 56 * scale },
+              ]}
+            >
+              {register && (
+                <Input
+                  icon="person"
+                  placeholder="Nombre y apellido"
+                  value={p.name}
+                  onChange={p.onName}
+                />
+              )}
+              <Input
+                icon="mail"
+                placeholder="Correo electrónico"
+                value={p.email}
+                onChange={p.onEmail}
+                kind="email"
+              />
+              <Input
+                icon="lock"
+                placeholder="Contraseña"
+                value={p.password}
+                onChange={p.onPassword}
+                kind="password"
+              />
+              {!register && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={p.busy}
+                  onPress={() => {
+                    setRecoveryEmail(p.email);
+                    setRecovery("email");
+                  }}
+                  style={styles.forgot}
+                >
+                  <Text style={styles.small}>¿Olvidaste tu contraseña?</Text>
+                </Pressable>
+              )}
+              {p.error !== "" && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {p.error}
+                </Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                disabled={p.busy}
+                accessibilityLabel={
+                  register ? "Crear cuenta" : "Iniciar sesión"
+                }
+                onPress={p.onSubmit}
+                style={[
+                  styles.submit,
+                  { marginTop: register ? 12 : 24 },
+                  p.busy && { opacity: 0.6 },
+                ]}
+              >
+                {p.busy ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={styles.submitText}>
+                    {register ? "Crear cuenta" : "Iniciar sesión"}
+                  </Text>
+                )}
+              </Pressable>
+              {register ? (
+                <Text style={styles.terms}>
+                  Al continuar, aceptas nuestros{"\n"}Términos y Condiciones y
+                  Política de Privacidad
+                </Text>
+              ) : (
+                <>
+                  <View style={styles.divider}>
+                    <View style={styles.line} />
+                    <Text style={styles.or}>O continúa con</Text>
+                    <View style={styles.line} />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => unavailable("Continuar con Google")}
+                    style={styles.social}
+                  >
+                    <Text style={styles.google}>G</Text>
+                    <Text style={styles.socialText}>Continuar con Google</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => unavailable("Continuar con Apple")}
+                    style={styles.social}
+                  >
+                    <Image source={icons.apple} style={styles.icon} />
+                    <Text style={styles.socialText}>Continuar con Apple</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={p.onRegister}
+                    style={styles.signup}
+                  >
+                    <Text style={styles.small}>
+                      ¿No tienes cuenta?{" "}
+                      <Text style={{ fontWeight: "700" }}>Regístrate</Text>
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          </>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

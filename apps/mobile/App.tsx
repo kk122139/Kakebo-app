@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, BackHandler, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { api, restore, storeSession, logout } from "./src/api";
@@ -6,10 +7,12 @@ import { ObjectiveHomeScreens } from "./src/ObjectiveHomeScreens";
 import { AuthScreens } from "./src/AuthScreens";
 import { IntroScreens } from "./src/IntroScreens";
 import { FinanceScreens } from "./src/FinanceScreens";
+import { colors } from "./src/ui";
 import {
   localDate,
   weekStart,
   Summary,
+  BudgetPrefill,
   Expense,
   Goal,
   Closure,
@@ -19,6 +22,8 @@ import {
 export default function App() {
   const [screen, setScreen] = useState("welcome"),
     [slide, setSlide] = useState(0);
+  const [history, setHistory] = useState<string[]>([]);
+  const [restoring, setRestoring] = useState(true);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -29,29 +34,34 @@ export default function App() {
   const [user, setUser] = useState<{
     name: string;
     email: string;
-    objective?: string;
+    objective?: string | null;
   } | null>(null);
-  const [objective, setObjective] = useState("Ahorrar más dinero");
+  const [objective, setObjective] = useState("");
   const [month, setMonth] = useState(localDate().slice(0, 7)),
     [week, setWeek] = useState(weekStart());
   const [summary, setSummary] = useState<Summary | null>(null),
     [expenses, setExpenses] = useState<Expense[]>([]);
+  const [budgetPrefill, setBudgetPrefill] = useState<BudgetPrefill | null>(
+    null,
+  );
   const [goals, setGoals] = useState<Goal[]>([]),
     [closures, setClosures] = useState<Closure[]>([]);
   const [analysis, setAnalysis] = useState<WeeklyAnalysis | null>(null);
   async function load(m = month, w = week) {
-    const [a, b, c, d, e] = await Promise.all([
+    const [a, b, c, d, e, prefill] = await Promise.all([
       api("/summary?month=" + m),
       api("/expenses?month=" + m),
       api("/goals"),
       api("/closures"),
       api("/analysis?week=" + w),
+      api("/budget/prefill?month=" + m),
     ]);
     setSummary(a);
     setExpenses(b);
     setGoals(c);
     setClosures(d);
     setAnalysis(e);
+    setBudgetPrefill(prefill);
     setMonth(m);
     setWeek(w);
   }
@@ -72,11 +82,52 @@ export default function App() {
     }
   }
   function go(next: string) {
-    if (lock.current) return;
+    if (
+      lock.current ||
+      next === screen ||
+      (user && !user.objective && next !== "objective")
+    )
+      return;
     setError("");
     setNotice("");
+    if (user) setHistory([...history, screen]);
+    if (next === "objective") setObjective(user?.objective ?? "");
     setScreen(next);
   }
+  function goToTab(next: string) {
+    if (lock.current || !user?.objective) return;
+    const currentMonth = localDate().slice(0, 7);
+    const currentWeek = weekStart();
+    if (month === currentMonth && week === currentWeek) {
+      go(next);
+      return;
+    }
+    void run(async () => {
+      await load(currentMonth, currentWeek);
+      if (next !== screen) setHistory([...history, screen]);
+      setScreen(next);
+    });
+  }
+  function returnToPrevious() {
+    setScreen(history[history.length - 1]);
+    setHistory(history.slice(0, -1));
+  }
+  function goBack() {
+    if (lock.current) return true;
+    if (history.length === 0) return false;
+    setError("");
+    setNotice("");
+    returnToPrevious();
+    return true;
+  }
+  useEffect(() => {
+    if (!user) return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      goBack,
+    );
+    return () => subscription.remove();
+  }, [user, history]);
   async function authenticate() {
     const tokens = await api(
       "/auth/" + (screen === "register" ? "register" : "login"),
@@ -89,7 +140,8 @@ export default function App() {
     setPassword("");
     const u = await api("/auth/me");
     setUser(u);
-    setObjective(u.objective || "Ahorrar más dinero");
+    setHistory([]);
+    setObjective(u.objective ?? "");
     setScreen(u.objective ? "home" : "objective");
     await load();
   }
@@ -97,7 +149,10 @@ export default function App() {
     await run(async () => {
       await logout();
       setUser(null);
+      setHistory([]);
+      setObjective("");
       setSummary(null);
+      setBudgetPrefill(null);
       setExpenses([]);
       setGoals([]);
       setClosures([]);
@@ -138,14 +193,29 @@ export default function App() {
       if (await restore()) {
         const u = await api("/auth/me");
         setUser(u);
-        setObjective(u.objective || "Ahorrar más dinero");
+        setObjective(u.objective ?? "");
         setScreen(u.objective ? "home" : "objective");
         await load();
       }
-    });
+    }).finally(() => setRestoring(false));
   }, []);
   let content: React.ReactNode;
-  if (screen === "welcome" || screen === "intro")
+  if (restoring)
+    content = (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          backgroundColor: colors.cream,
+        }}
+      >
+        <ActivityIndicator
+          color={colors.green}
+          accessibilityLabel="Cargando sesión"
+        />
+      </View>
+    );
+  else if (screen === "welcome" || screen === "intro")
     content = (
       <IntroScreens
         screen={screen}
@@ -186,17 +256,20 @@ export default function App() {
         busy={busy}
         error={error}
         onNavigate={go}
+        onTab={goToTab}
         onRefresh={async () => {
           await run(() => load());
         }}
         onContinue={() =>
           void run(async () => {
+            if (!objective) return;
             await api("/profile/objective", "PUT", { objective });
             setUser({ ...user, objective });
-            setScreen("home");
+            if (history.length > 0) returnToPrevious();
+            else setScreen("home");
           })
         }
-        onBack={() => (user.objective ? go("settings") : void signOut())}
+        onBack={history.length > 0 ? goBack : undefined}
         onLogout={() => void signOut()}
       />
     );
@@ -206,6 +279,7 @@ export default function App() {
         screen={screen}
         user={user}
         summary={summary}
+        budgetPrefill={budgetPrefill}
         month={month}
         expenses={expenses}
         goals={goals}
@@ -216,6 +290,8 @@ export default function App() {
         error={error}
         notice={notice}
         onNavigate={go}
+        onTab={goToTab}
+        onBack={history.length > 0 ? goBack : undefined}
         onMonth={(m) => void run(() => load(m))}
         onWeek={(w) =>
           void run(async () => {
@@ -232,7 +308,13 @@ export default function App() {
             "Gasto registrado.",
             d.date.slice(0, 7),
           );
-          if (ok) setScreen("expenses");
+          if (ok) {
+            const expensesIndex = history.lastIndexOf("expenses");
+            setHistory(
+              expensesIndex >= 0 ? history.slice(0, expensesIndex) : history,
+            );
+            setScreen("expenses");
+          }
           return ok;
         }}
         onDelete={(id) =>

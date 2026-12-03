@@ -62,8 +62,9 @@ type Props = {
   objective: string;
   onObjective: (value: string) => void;
   onContinue: () => void;
-  onBack: () => void;
+  onBack?: () => void;
   onNavigate: (screen: string) => void;
+  onTab: (screen: string) => void;
   onLogout: () => void;
   onRefresh: () => Promise<void>;
   summary: Summary | null;
@@ -171,12 +172,16 @@ export function ObjectiveHomeScreens(p: Props) {
           <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Volver"
-              onPress={p.onBack}
+              accessibilityLabel={p.onBack ? "Volver" : "Cerrar sesión"}
+              onPress={p.onBack ?? p.onLogout}
               disabled={p.busy}
               style={st.back}
             >
-              <Text style={{ fontSize: 32, color: "#111" }}>‹</Text>
+              {p.onBack ? (
+                <Text style={{ fontSize: 32, color: "#111" }}>‹</Text>
+              ) : (
+                <Text style={st.subtitle}>Cerrar sesión</Text>
+              )}
             </Pressable>
             <Text style={[st.objectiveTitle, { marginTop: 10 * scale }]}>
               ¿Cuál es tu objetivo{"\n"}principal?
@@ -187,6 +192,7 @@ export function ObjectiveHomeScreens(p: Props) {
                   key={c.label}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: p.objective === c.label }}
+                  disabled={p.busy}
                   onPress={() => p.onObjective(c.label)}
                   style={[st.choice, p.objective === c.label && st.selected]}
                 >
@@ -208,16 +214,16 @@ export function ObjectiveHomeScreens(p: Props) {
               <Action
                 label={p.busy ? "Guardando…" : "Continuar"}
                 onPress={p.onContinue}
-                disabled={p.busy}
+                disabled={p.busy || !p.objective}
               />
             </View>
           </>
         ) : (
           <>
             <View style={[st.header, { marginTop: 26 * scale }]}>
-              <View style={{ flex: 1 }}>
+              <View style={st.greetingContent}>
                 <Text style={st.greeting}>
-                  Hola, {p.name.split(" ")[0] || "bienvenido"}
+                  Hola, {p.name.trim().split(/\s+/)[0] || "bienvenido"}
                 </Text>
                 <Text style={st.subtitle}>
                   {p.summary?.month
@@ -335,7 +341,7 @@ export function ObjectiveHomeScreens(p: Props) {
         )}
       </ScrollView>
       {!objective && (
-        <BottomNav screen="home" onNavigate={p.onNavigate} disabled={p.busy} />
+        <BottomNav screen="home" onNavigate={p.onTab} disabled={p.busy} />
       )}
     </View>
   );
@@ -398,9 +404,14 @@ const st = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
+    backgroundColor: "#E8EEE5",
+    borderRadius: 16,
     paddingHorizontal: 14,
+    paddingVertical: 12,
     marginBottom: 22,
   },
+  greetingContent: { flex: 1, minWidth: 0 },
   greeting: { fontSize: 23, color: colors.green, fontWeight: "600" },
   subtitle: { fontSize: 12, lineHeight: 19, color: colors.green, marginTop: 8 },
   bell: {

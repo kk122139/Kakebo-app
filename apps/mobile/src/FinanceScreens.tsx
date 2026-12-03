@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Card, Field, colors, money } from "./ui";
+import Svg, { Circle } from "react-native-svg";
 import {
   categories,
   paymentMethods,
@@ -25,6 +26,7 @@ import {
   pesos,
   Expense,
   Summary,
+  BudgetPrefill,
   Goal,
   Closure,
   WeeklyAnalysis,
@@ -32,8 +34,9 @@ import {
 
 type Props = {
   screen: string;
-  user: { name: string; email: string; objective?: string };
+  user: { name: string; email: string; objective?: string | null };
   summary: Summary | null;
+  budgetPrefill: BudgetPrefill | null;
   month: string;
   expenses: Expense[];
   goals: Goal[];
@@ -44,6 +47,8 @@ type Props = {
   error: string;
   notice: string;
   onNavigate: (screen: string) => void;
+  onTab: (screen: string) => void;
+  onBack?: () => void;
   onMonth: (month: string) => void;
   onWeek: (week: string) => void;
   onExpense: (data: {
@@ -59,6 +64,7 @@ type Props = {
     income: number;
     fixed: number;
     saving: number;
+    reuseAmounts: boolean;
   }) => Promise<boolean>;
   onGoal: (data: {
     name: string;
@@ -74,7 +80,7 @@ type Props = {
 const icons = {
   home: require("../assets/home-icons/home.png"),
   expenses: require("../assets/home-icons/money.png"),
-  budget: require("../assets/home-icons/bank.png"),
+  goals: require("../assets/home-icons/wallet.png"),
   analysis: require("../assets/home-icons/chart.png"),
   profile: require("../assets/home-icons/list.png"),
 };
@@ -90,7 +96,7 @@ export function BottomNav({
   const insets = useSafeAreaInsets();
   const active = ["categories", "newExpense"].includes(screen)
     ? "expenses"
-    : ["goals", "closure", "help", "settings", "categoryInfo"].includes(screen)
+    : ["budget", "closure", "help", "settings", "categoryInfo"].includes(screen)
       ? "profile"
       : screen;
   return (
@@ -110,7 +116,7 @@ export function BottomNav({
             resizeMode="contain"
           />
           <Text style={st.tabText}>
-            {["Inicio", "Gastos", "Presupuesto", "Análisis", "Más"][i]}
+            {["Inicio", "Gastos", "Metas", "Análisis", "Más"][i]}
           </Text>
         </Pressable>
       ))}
@@ -165,6 +171,7 @@ export function FinanceScreens(p: Props) {
     setLocalError("");
     setConfirmClose(false);
     setConfirmDelete("");
+    setCategoryExpanded(false);
   }, [p.screen]);
   const [category, setCategory] = useState("Supervivencia"),
     [amount, setAmount] = useState(""),
@@ -176,9 +183,16 @@ export function FinanceScreens(p: Props) {
     [necessary, setNecessary] = useState(true);
   const [picker, setPicker] = useState<"category" | "payment" | null>(null),
     [localError, setLocalError] = useState("");
-  const [income, setIncome] = useState(String(p.summary?.income ?? "")),
-    [fixed, setFixed] = useState(String(p.summary?.fixed ?? "")),
+  const [income, setIncome] = useState(
+      String(p.summary?.income ?? p.budgetPrefill?.income ?? ""),
+    ),
+    [fixed, setFixed] = useState(
+      String(p.summary?.fixed ?? p.budgetPrefill?.fixed ?? ""),
+    ),
     [saving, setSaving] = useState(String(p.summary?.saving ?? ""));
+  const [reuseAmounts, setReuseAmounts] = useState(
+    p.summary?.reuseAmounts ?? !!p.budgetPrefill,
+  );
   const [goalName, setGoalName] = useState(""),
     [target, setTarget] = useState(""),
     [saved, setSaved] = useState("0"),
@@ -188,22 +202,25 @@ export function FinanceScreens(p: Props) {
     [extra, setExtra] = useState("0"),
     [simulation, setSimulation] = useState<any>(null);
   const [reflection, setReflection] = useState(""),
-    [confirmClose, setConfirmClose] = useState(false);
+    [confirmClose, setConfirmClose] = useState(false),
+    [categoryExpanded, setCategoryExpanded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState("");
   const [budgetEdit, setBudgetEdit] = useState(!p.summary);
   useEffect(() => {
-    setIncome(String(p.summary?.income ?? ""));
-    setFixed(String(p.summary?.fixed ?? ""));
+    setIncome(String(p.summary?.income ?? p.budgetPrefill?.income ?? ""));
+    setFixed(String(p.summary?.fixed ?? p.budgetPrefill?.fixed ?? ""));
     setSaving(String(p.summary?.saving ?? ""));
+    setReuseAmounts(p.summary?.reuseAmounts ?? !!p.budgetPrefill);
     setBudgetEdit(!p.summary);
     setConfirmClose(false);
+    setCategoryExpanded(false);
     setReflection("");
     setConfirmDelete("");
     setLocalError("");
     setDate(
       p.month === localDate().slice(0, 7) ? localDate() : p.month + "-01",
     );
-  }, [p.month]);
+  }, [p.month, p.budgetPrefill?.income, p.budgetPrefill?.fixed]);
   const closed = !!p.summary?.closed;
   const titles: Record<string, string> = {
     expenses: "Mis gastos",
@@ -268,38 +285,41 @@ export function FinanceScreens(p: Props) {
   const total = p.summary ? p.summary.fixed + p.summary.spent : 0;
   const actual = p.summary ? p.summary.income - total : 0;
   const biggest = p.summary?.categories
-    ?.slice()
+    ?.filter((item) => item.total > 0)
     .sort((a, b) => b.total - a.total)[0];
+  const targetSaving = p.summary?.saving ?? 0;
+  const reachedTarget = targetSaving > 0 && actual >= targetSaving;
+  const goalProgress =
+    targetSaving > 0 ? Math.max(0, Math.min(1, actual / targetSaving)) : 0;
+  const ringCircumference = 2 * Math.PI * 43;
   return (
     <KeyboardAvoidingView
       style={st.page}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Image
-          source={require("../assets/hojas.png")}
-          style={st.leaves}
-          resizeMode="contain"
-        />
-      </View>
+      {p.screen !== "closure" && (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Image
+            source={require("../assets/hojas.png")}
+            style={st.leaves}
+            resizeMode="contain"
+          />
+        </View>
+      )}
       <View style={[st.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-          disabled={p.busy}
-          onPress={() =>
-            p.onNavigate(
-              p.screen === "newExpense"
-                ? "categories"
-                : p.screen === "categories"
-                  ? "expenses"
-                  : "home",
-            )
-          }
-          style={st.arrow}
-        >
-          <Text style={st.arrowText}>‹</Text>
-        </Pressable>
+        {p.onBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+            disabled={p.busy}
+            onPress={p.onBack}
+            style={st.arrow}
+          >
+            <Text style={st.arrowText}>‹</Text>
+          </Pressable>
+        ) : (
+          <View style={{ width: 44 }} />
+        )}
         <Text accessibilityRole="header" style={st.title}>
           {titles[p.screen] || "Kakebo"}
         </Text>
@@ -415,7 +435,7 @@ export function FinanceScreens(p: Props) {
               <Text style={st.banner}>Este mes está cerrado.</Text>
             ) : (
               <>
-                <Text style={[st.heading, { marginTop: 28 }]}>
+                <Text style={[st.heading, st.textSurface, { marginTop: 28 }]}>
                   ¿En qué categoría fue?
                 </Text>
                 <View style={st.grid}>
@@ -463,7 +483,7 @@ export function FinanceScreens(p: Props) {
               <Text style={[st.bold, { flex: 1 }]}>{category}</Text>
               <Text>⌄</Text>
             </Pressable>
-            <Text style={st.caption}>Monto en pesos</Text>
+            <Text style={[st.caption, st.textSurface]}>Monto en pesos</Text>
             <TextInput
               accessibilityLabel="Monto del gasto"
               placeholder="$0"
@@ -474,7 +494,7 @@ export function FinanceScreens(p: Props) {
               style={st.amountInput}
             />
             <Field label="Fecha (AAAA-MM-DD)" value={date} onChange={setDate} />
-            <Text style={st.caption}>Método de pago</Text>
+            <Text style={[st.caption, st.textSurface]}>Método de pago</Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => setPicker("payment")}
@@ -483,7 +503,7 @@ export function FinanceScreens(p: Props) {
               <Text style={st.text}>{payment}</Text>
               <Text>⌄</Text>
             </Pressable>
-            <Text style={st.heading}>¿Era necesario?</Text>
+            <Text style={[st.heading, st.textSurface]}>¿Era necesario?</Text>
             <View style={st.row}>
               {[true, false].map((value) => (
                 <Pressable
@@ -603,6 +623,7 @@ export function FinanceScreens(p: Props) {
                       setIncome(String(p.summary!.income));
                       setFixed(String(p.summary!.fixed));
                       setSaving(String(p.summary!.saving));
+                      setReuseAmounts(p.summary!.reuseAmounts ?? false);
                       setBudgetEdit(true);
                     }}
                   />
@@ -636,6 +657,28 @@ export function FinanceScreens(p: Props) {
                   Registra aquí tus costos fijos. En Gastos agrega solo compras
                   adicionales para evitar contarlas dos veces.
                 </Text>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{
+                    checked: reuseAmounts,
+                    disabled: p.busy,
+                  }}
+                  disabled={p.busy}
+                  onPress={() => setReuseAmounts((checked) => !checked)}
+                  style={st.budgetCheckbox}
+                >
+                  <View
+                    style={[
+                      st.checkboxMark,
+                      reuseAmounts && st.checkboxChecked,
+                    ]}
+                  >
+                    {reuseAmounts && <Text style={st.checkboxTick}>✓</Text>}
+                  </View>
+                  <Text style={[st.text, { flex: 1 }]}>
+                    Reutilizar ingresos y gastos fijos el próximo mes
+                  </Text>
+                </Pressable>
                 <Button
                   title="Guardar presupuesto"
                   disabled={p.busy}
@@ -645,6 +688,7 @@ export function FinanceScreens(p: Props) {
                         income: pesos(income),
                         fixed: pesos(fixed),
                         saving: pesos(saving),
+                        reuseAmounts,
                       };
                       if (data.fixed + data.saving > data.income)
                         throw Error(
@@ -734,7 +778,7 @@ export function FinanceScreens(p: Props) {
                     </Text>
                   )}
                 </View>
-                <Text style={st.caption}>
+                <Text style={[st.caption, st.textSurface]}>
                   El análisis considera gastos registrados; los costos fijos
                   están en el presupuesto mensual.
                 </Text>
@@ -760,56 +804,126 @@ export function FinanceScreens(p: Props) {
               budgetEmpty
             ) : (
               <>
-                <Card>
-                  <Row label="Ingresos" value={money(p.summary.income)} />
-                  <Row label="Gastos totales" value={money(total)} />
-                  <Text style={st.caption}>
-                    Incluye {money(p.summary.fixed)} de gastos fijos.
-                  </Text>
-                  <Row label="Ahorro real disponible" value={money(actual)} />
-                  <Row label="Meta de ahorro" value={money(p.summary.saving)} />
-                  <Progress
-                    value={
-                      p.summary.saving > 0
-                        ? (actual / p.summary.saving) * 100
-                        : actual >= 0
-                          ? 100
-                          : 0
-                    }
-                  />
-                  <Text
-                    style={[
-                      st.bold,
+                <View style={[st.closureCard, st.closureSummary]}>
+                  <View style={st.closureAmounts}>
+                    {[
                       {
-                        color:
-                          actual >= p.summary.saving ? colors.green : "#8E4C35",
+                        label: "Ingresos",
+                        value: p.summary.income,
+                        color: colors.green,
                       },
-                    ]}
-                  >
-                    {actual >= p.summary.saving
-                      ? "¡Meta alcanzada!"
-                      : "Sigue avanzando hacia tu meta"}
-                  </Text>
-                </Card>
-                {biggest && (
-                  <Card>
-                    <Text style={st.bold}>Tu mayor categoría</Text>
-                    <View style={st.row}>
-                      <CategoryIcon name={biggest.category} />
-                      <Text style={[st.text, { flex: 1 }]}>
-                        {biggest.category}
-                      </Text>
-                      <Text style={st.bold}>{money(biggest.total)}</Text>
+                      { label: "Gastos", value: total, color: "#9D3636" },
+                      { label: "Ahorro", value: actual, color: colors.green },
+                    ].map(({ label, value, color }) => (
+                      <View key={label}>
+                        <Text style={[st.caption, { color }]}>{label}</Text>
+                        <Text style={st.closureAmount}>{money(value)}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  <View style={st.closureGoal}>
+                    <View style={st.goalRing}>
+                      <Svg
+                        viewBox="0 0 100 100"
+                        width="100%"
+                        height="100%"
+                        style={StyleSheet.absoluteFill}
+                        accessible={false}
+                      >
+                        <Circle
+                          cx={50}
+                          cy={50}
+                          r={43}
+                          fill="none"
+                          stroke="#D6D8D5"
+                          strokeWidth={7}
+                        />
+                        {goalProgress > 0 && (
+                          <Circle
+                            cx={50}
+                            cy={50}
+                            r={43}
+                            fill="none"
+                            stroke={colors.green}
+                            strokeWidth={7}
+                            strokeLinecap="round"
+                            rotation={-90}
+                            originX={50}
+                            originY={50}
+                            strokeDasharray={[
+                              ringCircumference,
+                              ringCircumference,
+                            ]}
+                            strokeDashoffset={
+                              ringCircumference * (1 - goalProgress)
+                            }
+                          />
+                        )}
+                      </Svg>
+                      <Text style={st.ringText}>Meta de ahorro</Text>
+                      <Text style={st.ringText}>{money(targetSaving)}</Text>
                     </View>
-                    <Text style={st.caption}>
-                      {p.summary.spent
-                        ? Math.round((biggest.total / p.summary.spent) * 1000) /
-                          10
-                        : 0}
-                      % de los gastos registrados.
+                    <Text style={[st.caption, st.goalStatus]}>
+                      {reachedTarget
+                        ? "✓ ¡Meta alcanzada!"
+                        : targetSaving > 0
+                          ? "Meta pendiente"
+                          : "Sin meta de ahorro"}
                     </Text>
-                  </Card>
-                )}
+                  </View>
+                </View>
+                <View style={st.closureCard}>
+                  <Text style={st.categoryHeading}>Tu mayor categoría</Text>
+                  {biggest ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: categoryExpanded }}
+                      onPress={() => setCategoryExpanded(!categoryExpanded)}
+                      style={st.closureCategory}
+                    >
+                      <CategoryIcon name={biggest.category} />
+                      <View style={st.closureAmounts}>
+                        <Text style={st.bold}>{biggest.category}</Text>
+                        <Text style={st.bold}>{money(biggest.total)}</Text>
+                        <Text style={st.caption}>
+                          {total > 0
+                            ? ((biggest.total / total) * 100).toLocaleString(
+                                "es-CL",
+                                { maximumFractionDigits: 1 },
+                              )
+                            : 0}
+                          % del total
+                        </Text>
+                      </View>
+                      <Text style={st.categoryChevron}>
+                        {categoryExpanded ? "⌄" : "›"}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={[st.caption, st.categoryEmpty]}>
+                      Todavía no hay gastos por categoría.
+                    </Text>
+                  )}
+                  {biggest && categoryExpanded && (
+                    <View style={st.categoryBreakdown}>
+                      {p.expenses
+                        .filter(
+                          (expense) => expense.category === biggest.category,
+                        )
+                        .map((expense) => (
+                          <Row
+                            key={expense.id}
+                            label={expense.description || expense.date}
+                            value={money(expense.amount)}
+                          />
+                        ))}
+                      <Text style={st.caption}>
+                        El total del mes incluye {money(p.summary.fixed)} de
+                        gastos fijos.
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 {!closed && (
                   <>
                     <Field
@@ -851,10 +965,12 @@ export function FinanceScreens(p: Props) {
                 )}
               </>
             )}
-            <Text style={st.heading}>Historial de cierres</Text>
-            {p.closures.length === 0 && (
-              <Text style={st.caption}>Todavía no hay meses cerrados.</Text>
-            )}
+            <View style={st.textSurface}>
+              <Text style={st.heading}>Historial de cierres</Text>
+              {p.closures.length === 0 && (
+                <Text style={st.caption}>Todavía no hay meses cerrados.</Text>
+              )}
+            </View>
             {p.closures.map((c) => (
               <Card key={c.month}>
                 <Text style={st.bold}>{monthLabel(c.month)}</Text>
@@ -884,7 +1000,7 @@ export function FinanceScreens(p: Props) {
             </View>
             <View style={st.menu}>
               {[
-                ["◎", "Mis metas", "goals"],
+                ["▤", "Presupuesto", "budget"],
                 ["◇", "Categorías", "categoryInfo"],
                 ["◷", "Cierre de mes", "closure"],
                 ["⚙", "Configuración", "settings"],
@@ -894,7 +1010,9 @@ export function FinanceScreens(p: Props) {
                   accessibilityRole="button"
                   key={screen}
                   style={st.menuRow}
-                  onPress={() => p.onNavigate(screen)}
+                  onPress={() =>
+                    screen === "budget" ? p.onTab(screen) : p.onNavigate(screen)
+                  }
                 >
                   <Text
                     style={{ fontSize: 24, width: 30, color: colors.green }}
@@ -911,12 +1029,11 @@ export function FinanceScreens(p: Props) {
               style={{ width: 130, height: 130, alignSelf: "center" }}
               resizeMode="contain"
             />
-            <Text style={[st.heading, { textAlign: "center" }]}>
+            <Text style={[st.heading, st.textSurface, { textAlign: "center" }]}>
               Pequeños hábitos, grandes resultados
             </Text>
             <Button
               title="Cerrar sesión"
-              secondary
               disabled={p.busy}
               onPress={p.onLogout}
             />
@@ -935,25 +1052,37 @@ export function FinanceScreens(p: Props) {
             </Card>
           ))}
         {p.screen === "settings" && (
-          <Card>
-            <Text style={st.heading}>Tu cuenta</Text>
-            <Row label="Nombre" value={p.user.name} />
-            <Text style={st.text}>{p.user.email}</Text>
-            <Text style={st.caption}>
-              Moneda: peso chileno (CLP). Los montos se registran sin decimales.
-            </Text>
-            <Button
-              title="Cambiar objetivo principal"
-              secondary
-              onPress={() => p.onNavigate("objective")}
-            />
+          <>
+            <Card>
+              <Text style={st.heading}>Tu cuenta</Text>
+              <View style={st.accountField}>
+                <Text style={st.caption}>Nombre</Text>
+                <Text style={st.bold}>{p.user.name}</Text>
+              </View>
+              <View style={st.accountField}>
+                <Text style={st.caption}>Correo electrónico</Text>
+                <Text style={st.bold}>{p.user.email}</Text>
+              </View>
+              <Text style={st.caption}>
+                Moneda: peso chileno (CLP), sin decimales.
+              </Text>
+            </Card>
+            <Card>
+              <Text style={st.heading}>Objetivo principal</Text>
+              <Text style={st.text}>{p.user.objective}</Text>
+              <Button
+                title="Cambiar objetivo"
+                secondary
+                disabled={p.busy}
+                onPress={() => p.onNavigate("objective")}
+              />
+            </Card>
             <Button
               title="Cerrar sesión"
-              secondary
               disabled={p.busy}
               onPress={p.onLogout}
             />
-          </Card>
+          </>
         )}
         {p.screen === "help" && (
           <>
@@ -986,7 +1115,7 @@ export function FinanceScreens(p: Props) {
         )}
         {p.screen === "goals" && (
           <>
-            <Text style={st.caption}>
+            <Text style={[st.caption, st.textSurface]}>
               Tus alcancías registran ahorro declarado; no mueven dinero
               bancario ni modifican tu presupuesto.
             </Text>
@@ -1136,11 +1265,7 @@ export function FinanceScreens(p: Props) {
           </Text>
         )}
       </ScrollView>
-      <BottomNav
-        screen={p.screen}
-        onNavigate={p.onNavigate}
-        disabled={p.busy}
-      />
+      <BottomNav screen={p.screen} onNavigate={p.onTab} disabled={p.busy} />
       <Modal
         visible={picker !== null}
         transparent
@@ -1233,6 +1358,30 @@ const st = StyleSheet.create({
   text: { fontSize: 14, color: colors.ink, lineHeight: 21 },
   bold: { fontSize: 14, fontWeight: "600", color: colors.ink, flexShrink: 1 },
   caption: { fontSize: 12, lineHeight: 19, color: "#506057" },
+  textSurface: {
+    backgroundColor: "#EDF1E9",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  accountField: { gap: 2 },
+  budgetCheckbox: {
+    flexDirection: "row",
+    gap: 10,
+    alignItems: "center",
+    minHeight: 44,
+  },
+  checkboxMark: {
+    width: 22,
+    height: 22,
+    borderWidth: 1,
+    borderColor: colors.green,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxChecked: { backgroundColor: colors.green },
+  checkboxTick: { color: colors.white, fontWeight: "700" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -1243,6 +1392,8 @@ const st = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#EDF1E9",
+    borderRadius: 12,
   },
   periodText: {
     fontSize: 14,
@@ -1250,6 +1401,53 @@ const st = StyleSheet.create({
     textAlign: "center",
     textTransform: "capitalize",
   },
+  closureCard: {
+    backgroundColor: "#F6F6F5",
+    borderWidth: 1,
+    borderColor: "#D5D1CB",
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  closureSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 16,
+    gap: 10,
+  },
+  closureAmounts: { flex: 1, minWidth: 0, gap: 4 },
+  closureAmount: { color: colors.ink, fontWeight: "700", fontSize: 18 },
+  closureGoal: { flex: 1, alignItems: "center", gap: 4 },
+  goalRing: {
+    width: "100%",
+    maxWidth: 144,
+    aspectRatio: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ringText: {
+    color: colors.green,
+    fontSize: 11,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  goalStatus: { color: colors.green, textAlign: "center" },
+  categoryHeading: {
+    backgroundColor: colors.white,
+    color: colors.ink,
+    fontWeight: "600",
+    padding: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#D5D1CB",
+  },
+  closureCategory: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 14,
+  },
+  categoryChevron: { color: colors.ink, fontSize: 22 },
+  categoryEmpty: { padding: 14 },
+  categoryBreakdown: { gap: 8, paddingHorizontal: 14, paddingBottom: 14 },
   track: {
     height: 11,
     backgroundColor: "#C9C6C2",
@@ -1317,6 +1515,8 @@ const st = StyleSheet.create({
     gap: 8,
   },
   empty: {
+    backgroundColor: "#EDF1E9",
+    borderRadius: 12,
     color: "#637369",
     fontSize: 14,
     textAlign: "center",
@@ -1338,10 +1538,12 @@ const st = StyleSheet.create({
     lineHeight: 20,
   },
   profile: {
+    backgroundColor: "#EDF1E9",
+    borderRadius: 14,
     flexDirection: "row",
     gap: 16,
     alignItems: "center",
-    paddingVertical: 28,
+    padding: 16,
   },
   avatar: {
     width: 70,

@@ -54,8 +54,10 @@ export type Summary = {
   spent: number;
   available: number;
   closed: boolean;
+  reuseAmounts?: boolean;
   categories: { category: string; total: number }[];
 };
+export type BudgetPrefill = Pick<Summary, "income" | "fixed">;
 export type Goal = {
   id: string;
   name: string;
