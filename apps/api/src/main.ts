@@ -65,11 +65,9 @@ async function bootstrap() {
       .build(),
   );
   SwaggerModule.setup("docs", app, spec);
-  startupStage =
-    "conexión e índice de MongoDB. Revisa Network Access de Atlas y el usuario de base de datos";
-  const stopAudit = await startAudit();
   startupStage = "apertura del puerto HTTP";
   await app.listen(Number(process.env.PORT || 3000), "0.0.0.0");
+  const stopAudit = startAudit();
   for (const signal of ["SIGTERM", "SIGINT"])
     process.on(signal, async () => {
       await app.close();
